@@ -177,6 +177,48 @@ namespace JeffFerguson.Gepsio.Test
             Assert.AreEqual(0, handler.RequestCount);
         }
 
+        [TestMethod]
+        public void OpenHttpUrlServesBundledSchemaWithoutARequestAndIgnoresOtherPaths()
+        {
+            var handler = new StubHandler(request => throw new AssertFailedException("The network must not be used."));
+            var client = new HttpClient(handler);
+            Assert.AreEqual("5DBAD94CECF42918B976449A8E1CB800D57E96442A9D0F5C00CA77E4DA831827",
+                Sha256Of(StandardSchemaResolver.OpenHttpUrl("http://www.xbrl.org/2003/xbrl-instance-2003-12-31.xsd", client)));
+            Assert.IsNull(StandardSchemaResolver.OpenHttpUrl(@"C:\data\schema.xsd", client));
+            Assert.IsNull(StandardSchemaResolver.OpenHttpUrl("relative/schema.xsd", client));
+            Assert.IsNull(StandardSchemaResolver.OpenHttpUrl("file:///C:/data/schema.xsd", client));
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        public void OpenHttpUrlFetchesOtherUrlsOnceAndFailsLoudly()
+        {
+            var ok = new StubHandler(request => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<x/>") });
+            using (var stream = StandardSchemaResolver.OpenHttpUrl("https://example.com/a.xsd", new HttpClient(ok)))
+            {
+                Assert.IsNotNull(stream);
+            }
+            Assert.AreEqual(1, ok.RequestCount);
+            StringAssert.StartsWith(ok.LastUserAgent, "Gepsio/");
+
+            var throttled = new StubHandler(request => new HttpResponseMessage((HttpStatusCode)429));
+            var ex = Assert.ThrowsException<HttpRequestException>(() => StandardSchemaResolver.OpenHttpUrl("http://example.com/b.xsd", new HttpClient(throttled)));
+            StringAssert.Contains(ex.Message, "http://example.com/b.xsd");
+            StringAssert.Contains(ex.Message, "429");
+            Assert.AreEqual(1, throttled.RequestCount);
+        }
+
+        [TestMethod]
+        public void SchemaReadAndDocumentLoadOfAStandardSchemaUrlUseTheBundledCopy()
+        {
+            const string url = "http://www.xbrl.org/2003/xbrl-instance-2003-12-31.xsd";
+            var schema = new Schema();
+            Assert.IsTrue(schema.Read(url));
+
+            var document = new Document();
+            document.Load(url); // must not throw; the bundled copy needs no network
+        }
+
         private class StubHandler : HttpMessageHandler
         {
             private readonly Func<HttpRequestMessage, HttpResponseMessage> thisResponder;
