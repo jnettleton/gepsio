@@ -1,7 +1,6 @@
 ﻿using JeffFerguson.Gepsio.Xml.Interfaces;
-using System;
 using System.IO;
-using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
@@ -10,11 +9,21 @@ using System.Xml.XPath;
 namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
 {
     /// <summary>
-    /// An implementation of IDocument that uses the System.Xml.Linq classes from .NET Standard 2.1.
+    /// An implementation of IDocument that uses the System.Xml.Linq classes from .NET 8.
     /// </summary>
     internal class Document : IDocument
     {
         private XDocument doc;
+        private static readonly HttpClient httpClient;
+
+        // Per Microsoft's guidance, HttpClient is intended to be instantiated once and re-used
+        // throughout the life of an application. Instantiating an HttpClient class for every request
+        // will exhaust the number of sockets available under heavy loads. This will result in
+        // SocketException errors.
+        static Document()
+        {
+            httpClient = new HttpClient();
+        }
 
         public void Load(string path)
         {
@@ -28,7 +37,7 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
 
         public async Task LoadAsync(string path)
         {
-            if(File.Exists(path))
+            if (File.Exists(path))
             {
                 await LoadFileAsync(path);
             }
@@ -40,15 +49,19 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
 
         private async Task LoadUriAsync(string path)
         {
-            var req = WebRequest.Create(path);
-            await using Stream stream = req.GetResponse().GetResponseStream();
-            await LoadAsync(stream);
+            var clientResponse = await httpClient.GetAsync(path);
+            using (var clientResponseAsStream = await clientResponse.Content.ReadAsStreamAsync())
+            {
+                await LoadAsync(clientResponseAsStream);
+            }
         }
 
         private async Task LoadFileAsync(string path)
         {
-            using StreamReader reader = File.OpenText(path);
-            await LoadAsync(reader.BaseStream);
+            using (StreamReader reader = File.OpenText(path))
+            {
+                await LoadAsync(reader.BaseStream);
+            }
         }
 
         public async Task LoadAsync(Stream stream)
@@ -61,7 +74,7 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
         {
             var selectedElements = doc.XPathSelectElements(xpath, (namespaceManager as NamespaceManager).XmlNamespaceManager);
             var nodeList = new NodeList();
-            foreach(var currentElement in selectedElements)
+            foreach (var currentElement in selectedElements)
             {
                 var newNode = new Node(currentElement);
                 nodeList.Add(newNode);
@@ -72,7 +85,7 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
         public INode SelectSingleNode(string xPath, INamespaceManager namespaceManager)
         {
             var selectedElement = doc.XPathSelectElement(xPath, (namespaceManager as NamespaceManager).XmlNamespaceManager);
-            if(selectedElement != null)
+            if (selectedElement != null)
             {
                 var newNode = new Node(selectedElement);
                 return newNode;

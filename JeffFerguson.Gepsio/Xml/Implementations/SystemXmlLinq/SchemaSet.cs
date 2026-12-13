@@ -1,6 +1,7 @@
 ﻿using JeffFerguson.Gepsio.Xml.Interfaces;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Xml;
 using System.Xml.Schema;
 
@@ -15,10 +16,13 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
     /// </remarks>
     internal class SchemaSet : ISchemaSet
     {
-        private readonly XmlSchemaSet thisSchemaSet;
+        private XmlSchemaSet thisSchemaSet;
+        private LinkbaseDocumentCollection thisLinkbaseDocuments = new( );
         private Dictionary<IQualifiedName, ISchemaElement> thisGlobalElements;
         private Dictionary<IQualifiedName, ISchemaType> thisGlobalTypes;
         private Dictionary<IQualifiedName, ISchemaAttribute> thisGlobalAttributes;
+
+        public LinkbaseDocumentCollection LinkbaseDocuments => thisLinkbaseDocuments;
 
         public Dictionary<IQualifiedName, ISchemaElement> GlobalElements
         {
@@ -79,6 +83,8 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
             }
         }
 
+        public IEnumerable< ISchema > Schemas => thisSchemaSet.Schemas( ).Cast< XmlSchema >( ).Select( xmlSchema => new Schema( xmlSchema ) );
+
         public void Add(ISchema schemaToAdd)
         {
             var schemaImplementation = schemaToAdd as Schema;
@@ -97,7 +103,8 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
             // Possible issue:
             // http://stackoverflow.com/questions/7500636/xml-validation-error-using-nested-xsd-schema-type-not-declared
             //
-            XmlUrlResolver resolver = new XmlUrlResolver {Credentials = System.Net.CredentialCache.DefaultCredentials};
+            XmlUrlResolver resolver = new XmlUrlResolver();
+            resolver.Credentials = System.Net.CredentialCache.DefaultCredentials;
             thisSchemaSet.XmlResolver = resolver;
             // NEW END
             thisGlobalElements = null;

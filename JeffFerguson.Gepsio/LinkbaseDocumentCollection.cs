@@ -1,7 +1,7 @@
 ﻿using JeffFerguson.Gepsio.Xlink;
 using JeffFerguson.Gepsio.Xml.Interfaces;
-using System;
 using System.Collections.Generic;
+using System.Xml;
 
 namespace JeffFerguson.Gepsio
 {
@@ -9,17 +9,32 @@ namespace JeffFerguson.Gepsio
     /// A collection of linkbase documents.
     /// </summary>
     /// <remarks>
-    /// Linkbase documents are referenced from XML nodes with a local name of "linkbaseRef".
-    /// Linkbase references can be found within schemas or within XBRL fragments.
+    /// <para>
+    /// Linkbase documents are referenced from XML nodes with a local name of "linkbase", in the
+    /// case of inline linkbase markup, or "linkbaseRef", in the case of linkbases referenced from
+    /// a separate markup document. Linkbase document can be found within schemas or within XBRL
+    /// fragments.
+    /// </para>
+    /// <para>
+    /// Gepsio supports multiple instances of each linkbase document type. In early versions,
+    /// Gepsio only supported loading a single instance of each linkbase type: one calculation
+    /// linkbase document, one definition linkbase document, one label linkbase document, one
+    /// presentation linkbase document, and one reference linkbase document. Some taxonomies,
+    /// like the Digital European Sustainability Reporting Standards (ESRS) taxonomy available
+    /// at https://xbrl.efrag.org/taxonomy/draft-esrs/2023-07-31/esrs_all.xsd, uses
+    /// multiple linkbase documents for labels and presentation linkbases, which was not
+    /// supported by earlier versions.
+    /// </para>
     /// </remarks>
     public class LinkbaseDocumentCollection
     {
         private readonly List<LinkbaseDocument> thisLinkbaseDocuments;
 
         /// <summary>
-        /// A reference to the schema's calculation linkbase. Null is returned if no such linkbase is available.
+        /// A reference to the collection of calculation linkbases. Null is returned if no such
+        /// linkbases are available.
         /// </summary>
-        public CalculationLinkbaseDocument CalculationLinkbase
+        public IEnumerable<CalculationLinkbaseDocument> CalculationLinkbases
         {
             get
             {
@@ -28,17 +43,17 @@ namespace JeffFerguson.Gepsio
                     foreach (var currentLinkbaseDocument in thisLinkbaseDocuments)
                     {
                         if (currentLinkbaseDocument is CalculationLinkbaseDocument)
-                            return currentLinkbaseDocument as CalculationLinkbaseDocument;
+                            yield return currentLinkbaseDocument as CalculationLinkbaseDocument;
                     }
                 }
-                return null;
             }
         }
 
         /// <summary>
-        /// A reference to the schema's definition linkbase. Null is returned if no such linkbase is available.
+        /// A reference to the collection of definition linkbases. Null is returned if no such
+        /// linkbases are available.
         /// </summary>
-        public DefinitionLinkbaseDocument DefinitionLinkbase
+        public IEnumerable<DefinitionLinkbaseDocument> DefinitionLinkbases
         {
             get
             {
@@ -47,17 +62,17 @@ namespace JeffFerguson.Gepsio
                     foreach (var currentLinkbaseDocument in thisLinkbaseDocuments)
                     {
                         if (currentLinkbaseDocument is DefinitionLinkbaseDocument)
-                            return currentLinkbaseDocument as DefinitionLinkbaseDocument;
+                            yield return currentLinkbaseDocument as DefinitionLinkbaseDocument;
                     }
                 }
-                return null;
             }
         }
 
         /// <summary>
-        /// A reference to the schema's label linkbase. Null is returned if no such linkbase is available.
+        /// A reference to the collection of label linkbases. Null is returned if no such
+        /// linkbases are available.
         /// </summary>
-        public LabelLinkbaseDocument LabelLinkbase
+		public IEnumerable<LabelLinkbaseDocument> LabelLinkbases
         {
             get
             {
@@ -66,17 +81,17 @@ namespace JeffFerguson.Gepsio
                     foreach (var currentLinkbaseDocument in thisLinkbaseDocuments)
                     {
                         if (currentLinkbaseDocument is LabelLinkbaseDocument)
-                            return currentLinkbaseDocument as LabelLinkbaseDocument;
+                            yield return currentLinkbaseDocument as LabelLinkbaseDocument;
                     }
                 }
-                return null;
             }
         }
 
         /// <summary>
-        /// A reference to the schema's presentation linkbase. Null is returned if no such linkbase is available.
+        /// A reference to the collection of presentation linkbases. Null is returned if no such
+        /// linkbases are available.
         /// </summary>
-        public PresentationLinkbaseDocument PresentationLinkbase
+        public IEnumerable<PresentationLinkbaseDocument> PresentationLinkbases
         {
             get
             {
@@ -85,17 +100,17 @@ namespace JeffFerguson.Gepsio
                     foreach (var currentLinkbaseDocument in thisLinkbaseDocuments)
                     {
                         if (currentLinkbaseDocument is PresentationLinkbaseDocument)
-                            return currentLinkbaseDocument as PresentationLinkbaseDocument;
+                            yield return currentLinkbaseDocument as PresentationLinkbaseDocument;
                     }
                 }
-                return null;
             }
         }
 
         /// <summary>
-        /// A reference to the schema's reference linkbase. Null is returned if no such linkbase is available.
+        /// A reference to the collection of reference linkbases. Null is returned if no such
+        /// linkbases are available.
         /// </summary>
-        public ReferenceLinkbaseDocument ReferenceLinkbase
+        public IEnumerable<ReferenceLinkbaseDocument> ReferenceLinkbases
         {
             get
             {
@@ -104,10 +119,9 @@ namespace JeffFerguson.Gepsio
                     foreach (var currentLinkbaseDocument in thisLinkbaseDocuments)
                     {
                         if (currentLinkbaseDocument is ReferenceLinkbaseDocument)
-                            return currentLinkbaseDocument as ReferenceLinkbaseDocument;
+                            yield return currentLinkbaseDocument as ReferenceLinkbaseDocument;
                     }
                 }
-                return null;
             }
         }
 
@@ -117,7 +131,7 @@ namespace JeffFerguson.Gepsio
         }
 
         /// <summary>
-        /// Read linkbase references found in a schema.
+        /// Read linkbase references found in markup.
         /// </summary>
         /// <param name="ContainingDocumentUri">
         /// The URI of the document containing the linkbase reference.
@@ -125,42 +139,144 @@ namespace JeffFerguson.Gepsio
         /// <param name="parentNode">
         /// The XML node whose child nodes will be searched for linkbase references.
         /// </param>
-        internal void ReadLinkbaseReferences(string ContainingDocumentUri, INode parentNode)
+        /// <param name="containingFragment">
+        /// The XBRL fragment containing the linkbase markup.
+        /// </param>
+        internal void ReadLinkbases(string ContainingDocumentUri, INode parentNode, XbrlFragment containingFragment)
+        {
+            ReadInlineLinkbases(ContainingDocumentUri, parentNode, containingFragment);
+            ReadLinkbaseReferences(ContainingDocumentUri, parentNode, containingFragment);
+        }
+
+        /// <summary>
+        /// Read inline linkbases found in markup.
+        /// </summary>
+        /// <param name="ContainingDocumentUri">
+        /// The URI of the document containing the linkbase reference.
+        /// </param>
+        /// <param name="parentNode">
+        /// The XML node whose child nodes will be searched for linkbase references.
+        /// </param>
+        /// <param name="containingFragment">
+        /// The XBRL fragment containing the linkbase markup.
+        /// </param>
+        private void ReadInlineLinkbases(string ContainingDocumentUri, INode parentNode, XbrlFragment containingFragment)
+        {
+            foreach (INode CurrentChild in parentNode.ChildNodes)
+            {
+                if ((CurrentChild.NamespaceURI.Equals(XbrlDocument.XbrlLinkbaseNamespaceUri) == true) && (CurrentChild.LocalName.Equals("linkbase") == true))
+                {
+                    ReadInlineLinkbase(ContainingDocumentUri, CurrentChild, containingFragment);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Read a single inline linkbase found in markup.
+        /// </summary>
+        /// <param name="ContainingDocumentUri">
+        /// The URI of the document containing the linkbase.
+        /// </param>
+        /// <param name="inlineLinkbaseNode">
+        /// The XML node containing the linkbase reference.
+        /// </param>
+        /// <param name="containingFragment">
+        /// The XBRL fragment containing the linkbase reference markup.
+        /// </param>
+        private void ReadInlineLinkbase(string ContainingDocumentUri, INode inlineLinkbaseNode, XbrlFragment containingFragment)
+        {
+            foreach (INode CurrentChild in inlineLinkbaseNode.ChildNodes)
+            {
+                if (CurrentChild.NamespaceURI.Equals(XbrlDocument.XbrlLinkbaseNamespaceUri) == true)
+                {
+                    if (CurrentChild.LocalName.Equals("calculationLink") == true)
+                    {
+                        this.thisLinkbaseDocuments.Add(new CalculationLinkbaseDocument(CurrentChild));
+                    }
+                    else if (CurrentChild.LocalName.Equals("definitionLink") == true)
+                    {
+                        this.thisLinkbaseDocuments.Add(new DefinitionLinkbaseDocument(CurrentChild));
+                    }
+                    else if (CurrentChild.LocalName.Equals("labelLink") == true)
+                    {
+                        this.thisLinkbaseDocuments.Add(new LabelLinkbaseDocument(CurrentChild));
+                    }
+                    else if (CurrentChild.LocalName.Equals("presentationLink") == true)
+                    {
+                        this.thisLinkbaseDocuments.Add(new PresentationLinkbaseDocument(CurrentChild));
+                    }
+                    else if (CurrentChild.LocalName.Equals("referenceLink") == true)
+                    {
+                        this.thisLinkbaseDocuments.Add(new ReferenceLinkbaseDocument(CurrentChild));
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Read linkbase references found in markup.
+        /// </summary>
+        /// <param name="ContainingDocumentUri">
+        /// The URI of the document containing the linkbase reference.
+        /// </param>
+        /// <param name="parentNode">
+        /// The XML node whose child nodes will be searched for linkbase references.
+        /// </param>
+        /// <param name="containingFragment">
+        /// The XBRL fragment containing the linkbase markup.
+        /// </param>
+        private void ReadLinkbaseReferences(string ContainingDocumentUri, INode parentNode, XbrlFragment containingFragment)
         {
             foreach (INode CurrentChild in parentNode.ChildNodes)
             {
                 if ((CurrentChild.NamespaceURI.Equals(XbrlDocument.XbrlLinkbaseNamespaceUri) == true) && (CurrentChild.LocalName.Equals("linkbaseRef") == true))
-                    ReadLinkbaseReference(ContainingDocumentUri, CurrentChild);
+                {
+                    ReadLinkbaseReference(ContainingDocumentUri, CurrentChild, containingFragment);
+                }
             }
         }
+		public void ReadLinkbaseReferences(string ContainingDocumentUri, IEnumerable<INode> nodes, XbrlFragment containingFragment) {
+			foreach (INode CurrentChild in nodes)
+			{
+				if ((CurrentChild.NamespaceURI.Equals(XbrlDocument.XbrlLinkbaseNamespaceUri) == true) && (CurrentChild.LocalName.Equals("linkbaseRef") == true))
+					ReadLinkbaseReference(ContainingDocumentUri, CurrentChild, containingFragment);
+			}
+		}
 
-        private void ReadLinkbaseReference(string ContainingDocumentUri, INode LinkbaseReferenceNode)
+        /// <summary>
+        /// Read a single linkbase reference found in markup.
+        /// </summary>
+        /// <param name="ContainingDocumentUri">
+        /// The URI of the document containing the linkbase reference.
+        /// </param>
+        /// <param name="LinkbaseReferenceNode">
+        /// The XML node containing the linkbase reference.
+        /// </param>
+        /// <param name="containingFragment">
+        /// The XBRL fragment containing the linkbase reference markup.
+        /// </param>
+        private void ReadLinkbaseReference(string ContainingDocumentUri, INode LinkbaseReferenceNode, XbrlFragment containingFragment)
         {
             var xlinkNode = new XlinkNode(LinkbaseReferenceNode);
-            
-            if (xlinkNode.IsInRole(XbrlDocument.XbrlLinkbaseReferenceRoleNamespaceUri))
+            if (xlinkNode.IsInRole(XbrlDocument.XbrlCalculationLinkbaseReferenceRoleNamespaceUri) == true)
             {
-                this.thisLinkbaseDocuments.Add(new LinkbaseDocument(ContainingDocumentUri, xlinkNode.Href));
-            }
-            else if (xlinkNode.IsInRole(XbrlDocument.XbrlCalculationLinkbaseReferenceRoleNamespaceUri) == true)
-            {
-                this.thisLinkbaseDocuments.Add(new CalculationLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href));
+                this.thisLinkbaseDocuments.Add(new CalculationLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href, containingFragment));
             }
             else if (xlinkNode.IsInRole(XbrlDocument.XbrlDefinitionLinkbaseReferenceRoleNamespaceUri) == true)
             {
-                this.thisLinkbaseDocuments.Add(new DefinitionLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href));
+                this.thisLinkbaseDocuments.Add(new DefinitionLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href, containingFragment));
             }
             else if (xlinkNode.IsInRole(XbrlDocument.XbrlLabelLinkbaseReferenceRoleNamespaceUri) == true)
             {
-                this.thisLinkbaseDocuments.Add(new LabelLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href));
+                this.thisLinkbaseDocuments.Add(new LabelLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href, containingFragment));
             }
             else if (xlinkNode.IsInRole(XbrlDocument.XbrlPresentationLinkbaseReferenceRoleNamespaceUri) == true)
             {
-                this.thisLinkbaseDocuments.Add(new PresentationLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href));
+                this.thisLinkbaseDocuments.Add(new PresentationLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href, containingFragment));
             }
             else if (xlinkNode.IsInRole(XbrlDocument.XbrlReferenceLinkbaseReferenceRoleNamespaceUri) == true)
             {
-                this.thisLinkbaseDocuments.Add(new ReferenceLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href));
+                this.thisLinkbaseDocuments.Add(new ReferenceLinkbaseDocument(ContainingDocumentUri, xlinkNode.Href, containingFragment));
             }
             else
             {
@@ -169,8 +285,12 @@ namespace JeffFerguson.Gepsio
                 // Attempt to use a factory method to look at the linkbase document and attempt to discover
                 // the correct document type.
 
-                this.thisLinkbaseDocuments.Add(LinkbaseDocument.Create(ContainingDocumentUri, xlinkNode.Href));
+                var createdDocument = LinkbaseDocument.Create(ContainingDocumentUri, xlinkNode.Href, containingFragment);
+                if (createdDocument != null)
+                {
+                    this.thisLinkbaseDocuments.Add(createdDocument);
+                }
             }
         }
-    }
+	}
 }

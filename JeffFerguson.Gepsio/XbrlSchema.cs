@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Text;
 
 namespace JeffFerguson.Gepsio
@@ -15,11 +16,11 @@ namespace JeffFerguson.Gepsio
     /// </summary>
     public class XbrlSchema
     {
-        private readonly IDocument thisSchemaDocument;
+        private IDocument thisSchemaDocument;
         private ISchema thisXmlSchema;
         private ISchemaSet thisXmlSchemaSet;
         private ILookup<string, Element> thisLookupElements;
-        private readonly LinkbaseDocumentCollection thisLinkbaseDocuments;
+        private LinkbaseDocumentCollection thisLinkbaseDocuments = new();
 
         internal static string XmlSchemaInstanceNamespaceUri = "http://www.w3.org/2001/XMLSchema-instance";
         internal static string XmlSchemaNamespaceUri = "http://www.w3.org/2001/XMLSchema";
@@ -48,7 +49,7 @@ namespace JeffFerguson.Gepsio
         /// <summary>
         /// The target namespace of the schema.
         /// </summary>
-        public string TargetNamespace { get; set; }
+        public string TargetNamespace { get; private set; }
 
         /// <summary>
         /// An alias URI for the target namespace of the schema.
@@ -88,22 +89,22 @@ namespace JeffFerguson.Gepsio
         /// <summary>
         /// A reference to the schema's calculation linkbase. Null is returned if no such linkbase is available.
         /// </summary>
-        public CalculationLinkbaseDocument CalculationLinkbase => thisLinkbaseDocuments.CalculationLinkbase;
+        public IEnumerable<CalculationLinkbaseDocument> CalculationLinkbases => thisLinkbaseDocuments.CalculationLinkbases;
 
         /// <summary>
         /// A reference to the schema's definition linkbase. Null is returned if no such linkbase is available.
         /// </summary>
-        public DefinitionLinkbaseDocument DefinitionLinkbase => thisLinkbaseDocuments.DefinitionLinkbase;
+        public IEnumerable<DefinitionLinkbaseDocument> DefinitionLinkbases => thisLinkbaseDocuments.DefinitionLinkbases;
 
         /// <summary>
         /// A reference to the schema's label linkbase. Null is returned if no such linkbase is available.
         /// </summary>
-        public LabelLinkbaseDocument LabelLinkbase => thisLinkbaseDocuments.LabelLinkbase;
+        public IEnumerable<LabelLinkbaseDocument> LabelLinkbases => thisLinkbaseDocuments.LabelLinkbases;
 
         /// <summary>
         /// A reference to the schema's presentation linkbase. Null is returned if no such linkbase is available.
         /// </summary>
-        public PresentationLinkbaseDocument PresentationLinkbase => thisLinkbaseDocuments.PresentationLinkbase;
+        public IEnumerable<PresentationLinkbaseDocument> PresentationLinkbases => thisLinkbaseDocuments.PresentationLinkbases;
 
         /// <summary>
         /// The namespace manager associated with the parsed schema document.
@@ -120,10 +121,16 @@ namespace JeffFerguson.Gepsio
         /// </summary>
         public XbrlFragment Fragment { get; private set; }
 
+        /// <summary>
+        /// Documentation for the schema, if available.
+        /// </summary>
+        public string Documentation { get; private set; }
+
         //-------------------------------------------------------------------------------
         //-------------------------------------------------------------------------------
         internal XbrlSchema(XbrlFragment ContainingXbrlFragment, string SchemaFilename, string BaseDirectory)
         {
+            this.Documentation = string.Empty;
             this.Fragment = ContainingXbrlFragment;
             this.SchemaReferencePath = GetFullSchemaPath(SchemaFilename, BaseDirectory);
             this.LoadPath = this.SchemaReferencePath;
@@ -140,7 +147,7 @@ namespace JeffFerguson.Gepsio
                 this.Fragment.AddValidationError(new SchemaValidationError(this, MessageBuilder.ToString(), fnfEx));
                 return;
             }
-            catch (WebException webEx)
+            catch (HttpRequestException webEx)
             {
 
                 // Check to see if we got an HTTP 404 back from an attempt to open a schema up from a
@@ -155,14 +162,14 @@ namespace JeffFerguson.Gepsio
 
                 var localSchemaAvailable = false;
                 var schemaLocalPath = string.Empty;
-                if(!(webEx.Response is HttpWebResponse webResponse) || webResponse.StatusCode == HttpStatusCode.NotFound)
+                if (webEx.StatusCode == HttpStatusCode.NotFound)
                 {
                     schemaLocalPath = BuildSchemaPathLocalToFragment(ContainingXbrlFragment, SchemaFilename);
                     try
                     {
                         localSchemaAvailable = ReadAndCompile(schemaLocalPath);
                     }
-                    catch(FileNotFoundException)
+                    catch (FileNotFoundException)
                     {
                         localSchemaAvailable = false;
                     }
@@ -178,9 +185,16 @@ namespace JeffFerguson.Gepsio
                 this.LoadPath = schemaLocalPath;
             }
             thisSchemaDocument = Container.Resolve<IDocument>();
-            this.thisLinkbaseDocuments = new LinkbaseDocumentCollection();
             this.RoleTypes = new List<RoleType>();
-            thisSchemaDocument.Load(this.LoadPath);
+            if (SecContent.IsSecUri(this.LoadPath) == true)
+            {
+                var sourceStream = SecContent.GetStream(this.LoadPath);
+                thisSchemaDocument.Load(sourceStream);
+            }
+            else
+            {
+                thisSchemaDocument.Load(this.LoadPath);
+            }
             this.NamespaceManager = Container.Resolve<INamespaceManager>();
             this.NamespaceManager.Document = thisSchemaDocument;
             this.NamespaceManager.AddNamespace("schema", XbrlSchema.XmlSchemaNamespaceUri);
@@ -207,7 +221,17 @@ namespace JeffFerguson.Gepsio
         {
             thisXmlSchema = Container.Resolve<ISchema>();
             thisXmlSchemaSet = Container.Resolve<ISchemaSet>();
-            if (thisXmlSchema.Read(schemaPath) == false)
+            var readSuccessful = true;
+            if (SecContent.IsSecUri(schemaPath) == true)
+            {
+                var schemaStream = SecContent.GetStream(schemaPath);
+                readSuccessful = thisXmlSchema.Read(schemaStream, schemaPath);
+            }
+            else
+            {
+                readSuccessful = thisXmlSchema.Read(schemaPath);
+            }
+            if (readSuccessful == false)
             {
                 StringBuilder MessageBuilder = new StringBuilder();
                 string StringFormat = AssemblyResources.GetName("SchemaFileCandidateDoesNotContainSchemaRootNode");
@@ -217,6 +241,13 @@ namespace JeffFerguson.Gepsio
             }
             thisXmlSchemaSet.Add(thisXmlSchema);
             thisXmlSchemaSet.Compile();
+            foreach (var schema in thisXmlSchemaSet.Schemas)
+            {
+                foreach (var item in schema.AppInfo)
+                {
+                    thisLinkbaseDocuments.ReadLinkbaseReferences(schema.SourceUri, item.Markup, null);
+                }
+            }
             return true;
         }
 
@@ -271,7 +302,7 @@ namespace JeffFerguson.Gepsio
             foreach (var currentRoleType in RoleTypes)
             {
                 if (currentRoleType.Id.Equals(RoleTypeId) == true)
-                    return currentRoleType; 
+                    return currentRoleType;
             }
             return null;
         }
@@ -288,49 +319,56 @@ namespace JeffFerguson.Gepsio
         /// </returns>
         public CalculationLink GetCalculationLink(RoleType CalculationLinkRole)
         {
-            if (this.CalculationLinkbase == null)
+            if (this.CalculationLinkbases == null)
                 return null;
-            var calculationLinkCandidate = CalculationLinkbase.GetCalculationLink(CalculationLinkRole);
-            if (calculationLinkCandidate != null)
-                return calculationLinkCandidate;
+
+            foreach (var linkbase in this.CalculationLinkbases)
+            {
+                var calculationLinkCandidate = linkbase.GetCalculationLink(CalculationLinkRole);
+                if (calculationLinkCandidate != null)
+                    return calculationLinkCandidate;
+            }
             return null;
         }
 
         //-------------------------------------------------------------------------------
         //-------------------------------------------------------------------------------
-        private string GetFullSchemaPath(string schemaFilename, string baseDirectory)
+        private string GetFullSchemaPath(string SchemaFilename, string BaseDirectory)
         {
-            if (string.IsNullOrEmpty(schemaFilename))
-                throw new ArgumentNullException(nameof(schemaFilename));
 
             // The first check is to see whether or not the "filename" is actually an HTTP-based
             // reference. If it is, then it will be returned without modification.
 
-            var lowerCaseSchemaFilename = schemaFilename.ToLower();
-            if (lowerCaseSchemaFilename.StartsWith("http://") ||
-                lowerCaseSchemaFilename.StartsWith("https://") ||
-                lowerCaseSchemaFilename.StartsWith("file://"))
-            {
-                return schemaFilename;
-            }
+            var lowerCaseSchemaFilename = SchemaFilename.ToLower();
+            if (lowerCaseSchemaFilename.StartsWith("http://") == true)
+                return SchemaFilename;
+            if (lowerCaseSchemaFilename.StartsWith("https://") == true)
+                return SchemaFilename;
 
             // At this point, we're confident that we have an actual filename.
 
-            string DocumentUri = this.Fragment.XbrlRootNode.BaseURI;
-            if(string.IsNullOrEmpty(DocumentUri))
+            string FullPath;
+            int FirstPathSeparator = SchemaFilename.IndexOf(System.IO.Path.DirectorySeparatorChar);
+            if (FirstPathSeparator == -1)
             {
-                DocumentUri = this.Fragment.Document.Filename;
+                string DocumentUri = this.Fragment.XbrlRootNode.BaseURI;
+                if (string.IsNullOrEmpty(DocumentUri) == true)
+                {
+                    DocumentUri = this.Fragment.Document.Filename;
+                }
+                int LastPathSeparator = DocumentUri.LastIndexOf(System.IO.Path.DirectorySeparatorChar);
+                if (LastPathSeparator == -1)
+                    LastPathSeparator = DocumentUri.LastIndexOf('/');
+                string DocumentPath = DocumentUri.Substring(0, LastPathSeparator + 1);
+                if (BaseDirectory.Length > 0)
+                    DocumentPath = DocumentPath + BaseDirectory;
+                FullPath = DocumentPath + SchemaFilename;
             }
-
-            int LastPathSeparator = DocumentUri.LastIndexOf(Path.DirectorySeparatorChar);
-            if (LastPathSeparator == -1 && Path.DirectorySeparatorChar != '/')
-                LastPathSeparator = DocumentUri.LastIndexOf('/');
-
-            string DocumentPath = DocumentUri.Substring(0, LastPathSeparator + 1);
-            if (!string.IsNullOrEmpty(baseDirectory))
-                DocumentPath += baseDirectory;
-
-            return Path.Combine(DocumentPath, schemaFilename);
+            else
+            {
+                throw new NotImplementedException("XbrlSchema.GetFullSchemaPath() code path not implemented.");
+            }
+            return FullPath;
         }
 
         /// <summary>
@@ -359,20 +397,12 @@ namespace JeffFerguson.Gepsio
         //-------------------------------------------------------------------------------
         private void ReadSimpleTypes()
         {
-            //this.SimpleTypes = new List<SimpleType>();
-            //INodeList SimpleTypeNodes = thisSchemaDocument.SelectNodes("//schema:simpleType", this.NamespaceManager);
-            //foreach (INode SimpleTypeNode in SimpleTypeNodes)
-            //    this.SimpleTypes.Add(new SimpleType(SimpleTypeNode, this.NamespaceManager));
         }
 
         //-------------------------------------------------------------------------------
         //-------------------------------------------------------------------------------
         private void ReadComplexTypes()
         {
-            //this.ComplexTypes = new List<ComplexType>();
-            //INodeList ComplexTypeNodes = thisSchemaDocument.SelectNodes("//schema:complexType", this.NamespaceManager);
-            //foreach (INode ComplexTypeNode in ComplexTypeNodes)
-            //    this.ComplexTypes.Add(new ComplexType(ComplexTypeNode, this.NamespaceManager));
         }
 
         //-------------------------------------------------------------------------------
@@ -381,7 +411,7 @@ namespace JeffFerguson.Gepsio
         {
             foreach (var CurrentEntry in thisXmlSchemaSet.GlobalElements)
             {
-                var CurrentElement = CurrentEntry.Value as ISchemaElement;
+                ISchemaElement CurrentElement = CurrentEntry.Value as ISchemaElement;
                 this.Elements.Add(new Element(this, CurrentElement));
                 thisLookupElements = null;
             }
@@ -393,7 +423,7 @@ namespace JeffFerguson.Gepsio
         {
             foreach (var CurrentEntry in thisXmlSchemaSet.GlobalTypes)
             {
-                var CurrentType = CurrentEntry.Value as ISchemaType;
+                ISchemaType CurrentType = CurrentEntry.Value as ISchemaType;
                 if (CurrentType.QualifiedName.FullyQualifiedName.Equals(ItemTypeValue.FullyQualifiedName) == true)
                 {
                     return CurrentType;
@@ -420,7 +450,13 @@ namespace JeffFerguson.Gepsio
             foreach (INode CurrentChild in AnnotationNode.ChildNodes)
             {
                 if (CurrentChild.LocalName.Equals("appinfo") == true)
+                {
                     ReadAppInfo(CurrentChild);
+                }
+                else if (CurrentChild.LocalName.Equals("documentation") == true)
+                {
+                    this.Documentation = CurrentChild.Value;
+                }
             }
         }
 
@@ -428,7 +464,6 @@ namespace JeffFerguson.Gepsio
         //-------------------------------------------------------------------------------
         private void ReadAppInfo(INode AppInfoNode)
         {
-            thisLinkbaseDocuments.ReadLinkbaseReferences(this.SchemaRootNode.BaseURI, AppInfoNode);
             foreach (INode CurrentChild in AppInfoNode.ChildNodes)
             {
                 if ((CurrentChild.NamespaceURI.Equals(XbrlDocument.XbrlLinkbaseNamespaceUri) == true) && (CurrentChild.LocalName.Equals("roleType") == true))
@@ -449,10 +484,11 @@ namespace JeffFerguson.Gepsio
         {
             foreach (Element CurrentElement in this.Elements)
             {
-                if (string.IsNullOrEmpty(CurrentElement.Id)) continue;
-
-                if (CurrentElement.Id.Equals(ElementLocator.HrefResourceId))
-                    return CurrentElement;
+                if (string.IsNullOrEmpty(CurrentElement.Id) == false)
+                {
+                    if (CurrentElement.Id.Equals(ElementLocator.HrefResourceId) == true)
+                        return CurrentElement;
+                }
             }
             return null;
         }
@@ -492,13 +528,15 @@ namespace JeffFerguson.Gepsio
         internal AnyType GetNodeType(INode node)
         {
             var matchingElement = GetElement(node.LocalName);
-            return matchingElement == null ? null : AnyType.CreateType(matchingElement.TypeName.Name, this);
+            if (matchingElement == null)
+                return null;
+            return AnyType.CreateType(matchingElement.TypeName.Name, this);
         }
 
         internal AnyType GetAttributeType(IAttribute attribute)
         {
             var typeFromGlobalAttributes = GetAttributeTypeFromGlobalAttributes(attribute);
-            if(typeFromGlobalAttributes != null)
+            if (typeFromGlobalAttributes != null)
             {
                 return typeFromGlobalAttributes;
             }
@@ -508,7 +546,7 @@ namespace JeffFerguson.Gepsio
                 return typeFromGlobalTypes;
             }
             var typeFromGlobalElements = GetAttributeTypeFromGlobalElements(attribute);
-            if(typeFromGlobalElements != null)
+            if (typeFromGlobalElements != null)
             {
                 return typeFromGlobalElements;
             }
@@ -574,13 +612,14 @@ namespace JeffFerguson.Gepsio
             foreach (var currentGlobalType in thisXmlSchemaSet.GlobalElements)
             {
                 var currentGlobalTypeValue = currentGlobalType.Value;
-                if (currentGlobalTypeValue.Name.Equals(attribute.Node.LocalName) != true) continue;
-
-                foreach(var currentSchemaAttribute in currentGlobalTypeValue.SchemaAttributes)
+                if (currentGlobalTypeValue.Name.Equals(attribute.Node.LocalName) == true)
                 {
-                    if(currentSchemaAttribute.Name.Equals(attribute.Name) == true)
+                    foreach (var currentSchemaAttribute in currentGlobalTypeValue.SchemaAttributes)
                     {
-                        return AnyType.CreateType(currentSchemaAttribute.TypeName.Name, this);
+                        if (currentSchemaAttribute.Name.Equals(attribute.Name) == true)
+                        {
+                            return AnyType.CreateType(currentSchemaAttribute.TypeName.Name, this);
+                        }
                     }
                 }
             }

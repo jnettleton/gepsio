@@ -1,7 +1,10 @@
 using JeffFerguson.Gepsio.IoC;
 using JeffFerguson.Gepsio.Xml.Interfaces;
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Threading.Tasks;
 
 namespace JeffFerguson.Gepsio
@@ -82,7 +85,6 @@ namespace JeffFerguson.Gepsio
         internal static string XbrlMeasurementGuidanceRoleNamespaceUri = "http://www.xbrl.org/2003/role/measurementGuidance";
         internal static string XbrlCommentaryGuidanceRoleNamespaceUri = "http://www.xbrl.org/2003/role/commentaryGuidance";
         internal static string XbrlExampleGuidanceRoleNamespaceUri = "http://www.xbrl.org/2003/role/exampleGuidance";
-        internal static string XbrlLinkbaseReferenceRoleNamespaceUri = "http://www.xbrl.org/2003/role/linkbaseRef";
         internal static string XbrlCalculationLinkbaseReferenceRoleNamespaceUri = "http://www.xbrl.org/2003/role/calculationLinkbaseRef";
         internal static string XbrlDefinitionLinkbaseReferenceRoleNamespaceUri = "http://www.xbrl.org/2003/role/definitionLinkbaseRef";
         internal static string XbrlLabelLinkbaseReferenceRoleNamespaceUri = "http://www.xbrl.org/2003/role/labelLinkbaseRef";
@@ -175,13 +177,21 @@ namespace JeffFerguson.Gepsio
         /// </param>
         public void Load(string Filename)
         {
-            var SchemaValidXbrl = Container.Resolve<IDocument>();
-            SchemaValidXbrl.Load(Filename);
-            this.Filename = Filename;
-            this.Path = System.IO.Path.GetDirectoryName(this.Filename);
-            Parse(SchemaValidXbrl);
+            if (SecContent.IsSecUri(Filename) == true)
+            {
+                var responseAsStream = SecContent.GetStream(Filename);
+                Load(responseAsStream, Filename);
+            }
+            else
+            {
+                var SchemaValidXbrl = Container.Resolve<IDocument>();
+                SchemaValidXbrl.Load(Filename);
+                this.Filename = Filename;
+                this.Path = System.IO.Path.GetDirectoryName(this.Filename);
+                Parse(SchemaValidXbrl);
+            }
         }
-
+        
         /// <summary>
         /// Asynchronously loads a local filesystem or Internet-accessible XBRL document containing
         /// XBRL data.
@@ -201,11 +211,19 @@ namespace JeffFerguson.Gepsio
         /// </param>
         public async Task LoadAsync(string Filename)
         {
-            var SchemaValidXbrl = Container.Resolve<IDocument>();
-            await SchemaValidXbrl.LoadAsync(Filename);
-            this.Filename = Filename;
-            this.Path = System.IO.Path.GetDirectoryName(this.Filename);
-            Parse(SchemaValidXbrl);
+            if (SecContent.IsSecUri(Filename) == true)
+            {
+                var responseAsStream = await SecContent.GetStreamAsync(Filename);
+                await LoadAsync(responseAsStream, Filename);
+            }
+            else
+            {
+                var SchemaValidXbrl = Container.Resolve<IDocument>();
+                await SchemaValidXbrl.LoadAsync(Filename);
+                this.Filename = Filename;
+                this.Path = System.IO.Path.GetDirectoryName(this.Filename);
+                Parse(SchemaValidXbrl);
+            }
         }
 
         /// <summary>
@@ -226,8 +244,9 @@ namespace JeffFerguson.Gepsio
         /// newDoc.Load(memStream);
         /// </code>
         /// <para>
-        /// Schema references found in streamed XBRL instances must specify an absolute location, and not
-        /// a relative location. For example, this schema reference is fine:
+        /// Unless the dataStreamSourceLocation parameter is used, and is not empty, schema references found
+        /// in streamed XBRL instances must specify an absolute location, and not a relative location. For
+        /// example, this schema reference is fine:
         /// </para>
         /// <code>
         /// xsi:schemaLocation=http://www.xbrlsolutions.com/taxonomies/iso4217/2002-06-30/iso4217.xsd
@@ -278,16 +297,32 @@ namespace JeffFerguson.Gepsio
         /// XBRL document instances loaded through a stream which use absolute paths for schema references will be
         /// valid (assuming that all of the other XBRL semantics in the instance are correct).
         /// </para>
+        /// <para>
+        /// If the dataStreamSourceLocation parameter is used, and is not NULL or empty, then the source location
+        /// will be used as the source from which to locate relative schema references.
+        /// </para>
         /// </remarks>
         /// <param name="dataStream">
         /// A stream of data containing the XML document to load.
         /// </param>
-        public void Load(Stream dataStream)
+        /// <param name="dataStreamSourceLocation">
+        /// The location of the source document from which the data stream was loaded. The location can be
+        /// empty or NULL if the location is not known.
+        /// </param>
+        public void Load(Stream dataStream, string dataStreamSourceLocation = null)
         {
             var SchemaValidXbrl = Container.Resolve<IDocument>();
             SchemaValidXbrl.Load(dataStream);
-            this.Filename = string.Empty;
-            this.Path = string.Empty;
+            if (string.IsNullOrEmpty(dataStreamSourceLocation) == true)
+            {
+                this.Filename = string.Empty;
+                this.Path = string.Empty;
+            }
+            else
+            {
+                this.Filename = dataStreamSourceLocation;
+                this.Path = System.IO.Path.GetDirectoryName(this.Filename);
+            }
             Parse(SchemaValidXbrl);
         }
 
@@ -365,15 +400,27 @@ namespace JeffFerguson.Gepsio
         /// <param name="dataStream">
         /// A stream of data containing the XML document to load.
         /// </param>
-        public async Task LoadAsync(Stream dataStream)
+        /// <param name="dataStreamSourceLocation">
+        /// The location of the source document from which the data stream was loaded. The location can be
+        /// empty or NULL if the location is not known.
+        /// </param>
+        public async Task LoadAsync(Stream dataStream, string dataStreamSourceLocation = null)
         {
             var SchemaValidXbrl = Container.Resolve<IDocument>();
             await SchemaValidXbrl.LoadAsync(dataStream);
-            this.Filename = string.Empty;
-            this.Path = string.Empty;
+            if (string.IsNullOrEmpty(dataStreamSourceLocation) == true)
+            {
+                this.Filename = string.Empty;
+                this.Path = string.Empty;
+            }
+            else
+            {
+                this.Filename = dataStreamSourceLocation;
+                this.Path = System.IO.Path.GetDirectoryName(this.Filename);
+            }
             Parse(SchemaValidXbrl);
         }
-
+        
         /// <summary>
         /// Parse the document, looking for fragments that can be processed.
         /// </summary>

@@ -1,15 +1,11 @@
-﻿using JeffFerguson.Gepsio;
-using Microsoft.VisualStudio.TestTools.UnitTesting;
+﻿using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
-using System.Collections.Generic;
-using System.Configuration;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Xml;
 
-namespace JeffFerguson.Test.Gepsio
+namespace JeffFerguson.Gepsio.Test
 {
     /// <summary>
     /// This class executes the XBRL-CONF-2014-12-10 conformance test suite.
@@ -23,6 +19,8 @@ namespace JeffFerguson.Test.Gepsio
     [TestClass]
     public class XbrlConformanceTest
     {
+        private int thisTestsPassed;
+
         public XbrlConformanceTest()
         {
         }
@@ -31,7 +29,9 @@ namespace JeffFerguson.Test.Gepsio
         [Description("XBRL-CONF-2014-12-10")]
         public void ExecuteXBRLCONF20141210Testcases()
         {
-            var conformanceXmlSource = @"..\..\..\XBRL-CONF-2014-12-10\xbrl.xml";
+            thisTestsPassed = 0;
+            Debug.AutoFlush = true;
+            var conformanceXmlSource = $"..{Path.DirectorySeparatorChar}..{Path.DirectorySeparatorChar}..{Path.DirectorySeparatorChar}XBRL-CONF-2014-12-10{Path.DirectorySeparatorChar}xbrl.xml";
             var conformanceXmlSourcePath = Path.GetDirectoryName(conformanceXmlSource);
             var conformanceXmlDocument = new XmlDocument();
             conformanceXmlDocument.Load(conformanceXmlSource);
@@ -55,19 +55,18 @@ namespace JeffFerguson.Test.Gepsio
         {
             var uriAttribute = TestcaseNode.Attributes["uri"];
             var testcaseXmlSource = uriAttribute.Value;
-            var testcaseXmlSourceFullPath = Path.Combine(ConformanceXmlSourcePath, testcaseXmlSource);
+            var testcaseXmlSourceFullPathBuilder = new StringBuilder();
+            testcaseXmlSourceFullPathBuilder.AppendFormat("{0}{1}{2}", ConformanceXmlSourcePath, Path.DirectorySeparatorChar, testcaseXmlSource);
+            var testcaseXmlSourceFullPath = testcaseXmlSourceFullPathBuilder.ToString();
             var testcaseXmlSourceDirectory = Path.GetDirectoryName(testcaseXmlSourceFullPath);
             var testcaseXmlDocument = new XmlDocument();
             testcaseXmlDocument.Load(testcaseXmlSourceFullPath);
-
             var testcaseNode = testcaseXmlDocument.SelectSingleNode("//testcase");
             var testcaseName = testcaseNode.Attributes["name"].Value;
             var testcaseDescription = testcaseNode.Attributes["description"].Value;
-
             Debug.WriteLine("+-----");
             Debug.WriteLine($"| {testcaseName} [{testcaseDescription}]");
             Debug.WriteLine("+-----");
-
             var variationNodes = testcaseXmlDocument.SelectNodes("//variation");
             foreach (XmlNode VariationNode in variationNodes)
             {
@@ -87,20 +86,23 @@ namespace JeffFerguson.Test.Gepsio
             Debug.Write(" [");
             Debug.Write(currentVariation.Description);
             Debug.WriteLine("]");
+            var instanceXmlSourceFullPathBuilder = new StringBuilder();
+            instanceXmlSourceFullPathBuilder.AppendFormat("{0}{1}{2}", TestcaseXmlSourceDirectory, Path.DirectorySeparatorChar, currentVariation.Instance);
+            var instanceXmlSourceFullPath = instanceXmlSourceFullPathBuilder.ToString();
 
-            var instanceXmlSourceFullPath = Path.Combine(TestcaseXmlSourceDirectory, currentVariation.Instance);
             var newXbrlDocument = new XbrlDocument();
             newXbrlDocument.Load(instanceXmlSourceFullPath);
-            if (newXbrlDocument.IsValid)
+            if (newXbrlDocument.IsValid == true)
             {
                 if (currentVariation.ValidityExpected == false)
                     AnnounceTestFailure(currentVariation);
             }
             if (newXbrlDocument.IsValid == false)
             {
-                if (currentVariation.ValidityExpected)
+                if (currentVariation.ValidityExpected == true)
                     AnnounceTestFailure(currentVariation, newXbrlDocument);
             }
+            thisTestsPassed++;
         }
 
         //-------------------------------------------------------------------------------
