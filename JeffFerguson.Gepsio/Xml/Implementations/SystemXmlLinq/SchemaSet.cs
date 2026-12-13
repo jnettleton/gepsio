@@ -117,7 +117,15 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
             }
         }
 
-        public SchemaSet()
+        public SchemaSet() : this(new StandardSchemaResolver())
+        {
+        }
+
+        /// <summary>
+        /// Creates a schema set that resolves imports and includes through the supplied resolver.
+        /// </summary>
+        /// <param name="resolver">The resolver to use.</param>
+        internal SchemaSet(StandardSchemaResolver resolver)
         {
             thisSchemaSet = new XmlSchemaSet();
             // NEW BEGIN
@@ -127,7 +135,7 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
             // The standard XBRL schemas are served from the assembly; everything else is fetched
             // as before, but failures are recorded so Guard() can report them.
             //
-            thisResolver = new StandardSchemaResolver();
+            thisResolver = resolver;
             thisResolver.Credentials = System.Net.CredentialCache.DefaultCredentials;
             thisSchemaSet.XmlResolver = thisResolver;
             // NEW END
