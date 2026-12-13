@@ -344,31 +344,28 @@ namespace JeffFerguson.Gepsio
                 return SchemaFilename;
             if (lowerCaseSchemaFilename.StartsWith("https://") == true)
                 return SchemaFilename;
+            if (lowerCaseSchemaFilename.StartsWith("file://") == true)
+                return SchemaFilename;
 
             // At this point, we're confident that we have an actual filename.
 
-            string FullPath;
-            int FirstPathSeparator = SchemaFilename.IndexOf(System.IO.Path.DirectorySeparatorChar);
-            if (FirstPathSeparator == -1)
+            // A rooted path (for example, the full path of an imported schema) is already complete.
+
+            if (System.IO.Path.IsPathRooted(SchemaFilename) == true)
+                return SchemaFilename;
+
+            string DocumentUri = this.Fragment.XbrlRootNode.BaseURI;
+            if (string.IsNullOrEmpty(DocumentUri) == true)
             {
-                string DocumentUri = this.Fragment.XbrlRootNode.BaseURI;
-                if (string.IsNullOrEmpty(DocumentUri) == true)
-                {
-                    DocumentUri = this.Fragment.Document.Filename;
-                }
-                int LastPathSeparator = DocumentUri.LastIndexOf(System.IO.Path.DirectorySeparatorChar);
-                if (LastPathSeparator == -1)
-                    LastPathSeparator = DocumentUri.LastIndexOf('/');
-                string DocumentPath = DocumentUri.Substring(0, LastPathSeparator + 1);
-                if (BaseDirectory.Length > 0)
-                    DocumentPath = DocumentPath + BaseDirectory;
-                FullPath = DocumentPath + SchemaFilename;
+                DocumentUri = this.Fragment.Document.Filename;
             }
-            else
-            {
-                throw new NotImplementedException("XbrlSchema.GetFullSchemaPath() code path not implemented.");
-            }
-            return FullPath;
+            int LastPathSeparator = DocumentUri.LastIndexOf(System.IO.Path.DirectorySeparatorChar);
+            if (LastPathSeparator == -1)
+                LastPathSeparator = DocumentUri.LastIndexOf('/');
+            string DocumentPath = DocumentUri.Substring(0, LastPathSeparator + 1);
+            if (BaseDirectory.Length > 0)
+                DocumentPath = DocumentPath + BaseDirectory;
+            return DocumentPath + SchemaFilename;
         }
 
         /// <summary>
