@@ -162,6 +162,7 @@ namespace JeffFerguson.Gepsio
             ReadSchemaLocationAttributes();
             ReadLinkbaseReferences();
             ReadTaxonomySchemaReferences();
+            ReadTaxonomySchemaImports();
             ReadRoleReferences();
             ReadArcroleReferences();
             ReadContexts();
@@ -385,6 +386,56 @@ namespace JeffFerguson.Gepsio
             INodeList SchemaRefNodes = this.XbrlRootNode.SelectNodes(XPathExpression, thisNamespaceManager);
             foreach (INode SchemaRefNode in SchemaRefNodes)
                 ReadTaxonomySchemaReference(SchemaRefNode);
+        }
+
+        /// <summary>
+        /// Adds a schema to the fragment's schema collection for every schema imported, directly or
+        /// indirectly, by the schemas that the fragment references.
+        /// </summary>
+        /// <remarks>
+        /// The schema set compiled by each <see cref="XbrlSchema"/> already resolves imports, but only
+        /// the referenced schema itself is exposed by <see cref="Schemas"/>. Each imported schema is
+        /// also added here so that it is available through <see cref="Schemas"/> like a schema named by
+        /// a schemaRef node. A schema whose target namespace is already in the collection is not added again.
+        /// </remarks>
+        private void ReadTaxonomySchemaImports()
+        {
+            var attemptedLocations = new HashSet<string>();
+
+            // The schema list grows while it is walked, so imports of imports are visited too.
+
+            for (var schemaIndex = 0; schemaIndex < this.Schemas.SchemaList.Count; schemaIndex++)
+            {
+                var importingSchema = this.Schemas.SchemaList[schemaIndex];
+                var importNodes = importingSchema.SchemaRootNode.SelectNodes("//schema:import", importingSchema.NamespaceManager);
+                foreach (INode importNode in importNodes)
+                {
+                    var importedLocation = ResolveSchemaImportLocation(importingSchema.LoadPath, importNode.GetAttributeValue("schemaLocation"));
+                    if (string.IsNullOrEmpty(importedLocation) || attemptedLocations.Add(importedLocation) == false)
+                        continue;
+                    var importedSchema = new XbrlSchema(this, importedLocation, string.Empty);
+                    if (importedSchema.SchemaRootNode != null)
+                        AddSchemaToSchemaList(importedSchema);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Resolves the schemaLocation of an import against the location of the importing schema.
+        /// </summary>
+        /// <returns>
+        /// The absolute location of the imported schema, or an empty string if the import has no schemaLocation.
+        /// </returns>
+        private static string ResolveSchemaImportLocation(string importingSchemaLoadPath, string schemaLocation)
+        {
+            if (string.IsNullOrEmpty(schemaLocation))
+                return string.Empty;
+            if (Uri.TryCreate(importingSchemaLoadPath, UriKind.Absolute, out var importingSchemaUri) &&
+                Uri.TryCreate(importingSchemaUri, schemaLocation, out var importedSchemaUri))
+            {
+                return importedSchemaUri.AbsoluteUri;
+            }
+            return schemaLocation;
         }
 
         //-------------------------------------------------------------------------------
