@@ -219,6 +219,43 @@ namespace JeffFerguson.Gepsio.Test
             document.Load(url); // must not throw; the bundled copy needs no network
         }
 
+        [TestMethod]
+        public async Task OpenHttpUrlAsyncServesBundledSchemaWithoutARequest()
+        {
+            var handler = new StubHandler(request => throw new AssertFailedException("The network must not be used."));
+            var stream = await StandardSchemaResolver.OpenHttpUrlAsync("https://WWW.xbrl.org/2005/xbrldt-2005.xsd", new HttpClient(handler));
+            Assert.AreEqual("CAF850F08D74C087C7946E6EA6D9FB5C0E9F8EDF63BF639CCB9143E77E3390C7", Sha256Of(stream));
+            Assert.IsNull(await StandardSchemaResolver.OpenHttpUrlAsync(@"C:\data\schema.xsd", new HttpClient(handler)));
+            Assert.AreEqual(0, handler.RequestCount);
+        }
+
+        [TestMethod]
+        public async Task OpenHttpUrlAsyncFetchesOnceWithUserAgentAndFailsLoudlyOn429()
+        {
+            var ok = new StubHandler(request => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<x/>") });
+            using (var stream = await StandardSchemaResolver.OpenHttpUrlAsync("http://example.com/a.xml", new HttpClient(ok)))
+            using (var reader = new StreamReader(stream))
+            {
+                Assert.AreEqual("<x/>", reader.ReadToEnd());
+            }
+            Assert.AreEqual(1, ok.RequestCount);
+            StringAssert.StartsWith(ok.LastUserAgent, "Gepsio/");
+
+            var throttled = new StubHandler(request => new HttpResponseMessage((HttpStatusCode)429));
+            var ex = await Assert.ThrowsExceptionAsync<HttpRequestException>(() => StandardSchemaResolver.OpenHttpUrlAsync("http://example.com/b.xml", new HttpClient(throttled)));
+            StringAssert.Contains(ex.Message, "http://example.com/b.xml");
+            StringAssert.Contains(ex.Message, "429");
+            Assert.AreEqual((HttpStatusCode)429, ex.StatusCode);
+            Assert.AreEqual(1, throttled.RequestCount);
+        }
+
+        [TestMethod]
+        public async Task DocumentLoadAsyncOfAStandardSchemaUrlUsesTheBundledCopy()
+        {
+            var document = new Document();
+            await document.LoadAsync("http://www.xbrl.org/2003/xlink-2003-12-31.xsd"); // must not throw offline
+        }
+
         private class StubHandler : HttpMessageHandler
         {
             private readonly Func<HttpRequestMessage, HttpResponseMessage> thisResponder;

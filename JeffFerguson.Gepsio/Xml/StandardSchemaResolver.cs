@@ -153,6 +153,25 @@ namespace JeffFerguson.Gepsio.Xml
             return (Stream)new StandardSchemaResolver(httpClient).GetEntity(uri, null, typeof(Stream));
         }
 
+        /// <summary>
+        /// Asynchronous counterpart of <see cref="OpenHttpUrl"/>: the same bundled copy, User-Agent
+        /// and failure message, without blocking a thread on the fetch.
+        /// </summary>
+        /// <param name="path">A file path or URL.</param>
+        /// <param name="httpClient">The client for unbundled URLs, or null for the shared client.</param>
+        /// <returns>The stream, or null if <paramref name="path"/> is not an absolute http or https URL.</returns>
+        internal static async Task<Stream> OpenHttpUrlAsync(string path, HttpClient httpClient = null)
+        {
+            if (Uri.TryCreate(path, UriKind.Absolute, out var uri) == false)
+                return null;
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+                return null;
+            var bundled = OpenBundled(uri);
+            if (bundled != null)
+                return bundled;
+            return await new StandardSchemaResolver(httpClient).FetchAsync(uri).ConfigureAwait(false);
+        }
+
         /// <inheritdoc/>
         public override object GetEntity(Uri absoluteUri, string role, Type ofObjectToReturn)
         {
@@ -185,35 +204,84 @@ namespace JeffFerguson.Gepsio.Xml
             try
             {
                 var client = thisHttpClient ?? defaultHttpClient.Value;
-                using (var request = new HttpRequestMessage(HttpMethod.Get, uri))
+                using (var request = CreateRequest(uri))
+                using (var response = client.Send(request))
                 {
-                    request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
-                    using (var response = client.Send(request))
+                    if (response.IsSuccessStatusCode)
                     {
-                        if (response.IsSuccessStatusCode)
-                        {
-                            var buffer = new MemoryStream();
-                            response.Content.ReadAsStream().CopyTo(buffer);
-                            buffer.Position = 0;
-                            return buffer;
-                        }
-                        statusCode = response.StatusCode;
-                        var retryAfter = response.Headers.RetryAfter?.ToString();
-                        var detail = string.IsNullOrEmpty(retryAfter) ? string.Empty : $" (Retry-After: {retryAfter})";
-                        failure = $"Fetching schema '{uri}' failed: HTTP {(int)response.StatusCode} {response.ReasonPhrase}{detail}.";
+                        var buffer = new MemoryStream();
+                        response.Content.ReadAsStream().CopyTo(buffer);
+                        buffer.Position = 0;
+                        return buffer;
                     }
+                    statusCode = response.StatusCode;
+                    failure = DescribeStatus(uri, response);
                 }
             }
             catch (Exception ex)
             {
                 cause = ex;
-                failure = $"Fetching schema '{uri}' failed: {ex.GetType().Name}: {ex.Message}";
+                failure = DescribeException(uri, ex);
             }
+            throw RecordFailure(failure, cause, statusCode);
+        }
+
+        private async Task<Stream> FetchAsync(Uri uri)
+        {
+            string failure;
+            System.Net.HttpStatusCode? statusCode = null;
+            Exception cause = null;
+            try
+            {
+                var client = thisHttpClient ?? defaultHttpClient.Value;
+                using (var request = CreateRequest(uri))
+                using (var response = await client.SendAsync(request).ConfigureAwait(false))
+                {
+                    if (response.IsSuccessStatusCode)
+                    {
+                        var buffer = new MemoryStream();
+                        await response.Content.CopyToAsync(buffer).ConfigureAwait(false);
+                        buffer.Position = 0;
+                        return buffer;
+                    }
+                    statusCode = response.StatusCode;
+                    failure = DescribeStatus(uri, response);
+                }
+            }
+            catch (Exception ex)
+            {
+                cause = ex;
+                failure = DescribeException(uri, ex);
+            }
+            throw RecordFailure(failure, cause, statusCode);
+        }
+
+        private static HttpRequestMessage CreateRequest(Uri uri)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+            return request;
+        }
+
+        private static string DescribeStatus(Uri uri, HttpResponseMessage response)
+        {
+            var retryAfter = response.Headers.RetryAfter?.ToString();
+            var detail = string.IsNullOrEmpty(retryAfter) ? string.Empty : $" (Retry-After: {retryAfter})";
+            return $"Fetching schema '{uri}' failed: HTTP {(int)response.StatusCode} {response.ReasonPhrase}{detail}.";
+        }
+
+        private static string DescribeException(Uri uri, Exception ex)
+        {
+            return $"Fetching schema '{uri}' failed: {ex.GetType().Name}: {ex.Message}";
+        }
+
+        private HttpRequestException RecordFailure(string failure, Exception cause, System.Net.HttpStatusCode? statusCode)
+        {
             lock (thisFetchFailures)
             {
                 thisFetchFailures.Add(failure);
             }
-            throw new HttpRequestException(failure, cause, statusCode);
+            return new HttpRequestException(failure, cause, statusCode);
         }
 
         private static HttpClient CreateHttpClient()

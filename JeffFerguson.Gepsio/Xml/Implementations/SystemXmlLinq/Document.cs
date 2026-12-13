@@ -63,6 +63,16 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
 
         private async Task LoadUriAsync(string path)
         {
+            // http(s) URLs come through StandardSchemaResolver: bundled schemas are served locally and
+            // everything else is fetched with Gepsio's User-Agent. Other inputs keep the original path below.
+            using (var urlStream = await StandardSchemaResolver.OpenHttpUrlAsync(path))
+            {
+                if (urlStream != null)
+                {
+                    await LoadAsync(urlStream);
+                    return;
+                }
+            }
             var clientResponse = await httpClient.GetAsync(path);
             using (var clientResponseAsStream = await clientResponse.Content.ReadAsStreamAsync())
             {
