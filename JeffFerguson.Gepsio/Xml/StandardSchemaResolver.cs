@@ -135,6 +135,24 @@ namespace JeffFerguson.Gepsio.Xml
             return stream;
         }
 
+        /// <summary>
+        /// Opens an absolute http or https URL (a schema, linkbase or other document) through the
+        /// same path used for schema imports: bundled copy if there is one, otherwise a single
+        /// fetch with Gepsio's User-Agent. A failed fetch throws <see cref="HttpRequestException"/>
+        /// naming the URL and status.
+        /// </summary>
+        /// <param name="path">A file path or URL.</param>
+        /// <param name="httpClient">The client for unbundled URLs, or null for the shared client.</param>
+        /// <returns>The stream, or null if <paramref name="path"/> is not an absolute http or https URL.</returns>
+        internal static Stream OpenHttpUrl(string path, HttpClient httpClient = null)
+        {
+            if (Uri.TryCreate(path, UriKind.Absolute, out var uri) == false)
+                return null;
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+                return null;
+            return (Stream)new StandardSchemaResolver(httpClient).GetEntity(uri, null, typeof(Stream));
+        }
+
         /// <inheritdoc/>
         public override object GetEntity(Uri absoluteUri, string role, Type ofObjectToReturn)
         {

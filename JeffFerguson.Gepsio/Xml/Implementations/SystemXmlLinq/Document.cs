@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml;
 using System.Xml.Linq;
 using System.Xml.XPath;
 
@@ -27,7 +28,20 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
 
         public void Load(string path)
         {
-            doc = XDocument.Load(path, LoadOptions.SetBaseUri);
+            var urlStream = StandardSchemaResolver.OpenHttpUrl(path);
+            if (urlStream == null)
+            {
+                doc = XDocument.Load(path, LoadOptions.SetBaseUri);
+                return;
+            }
+            // http(s) documents come through StandardSchemaResolver so bundled schemas are served locally.
+            // The reader settings match those XDocument.Load(string) uses.
+            var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, IgnoreWhitespace = true };
+            using (urlStream)
+            using (var reader = XmlReader.Create(urlStream, settings, path))
+            {
+                doc = XDocument.Load(reader, LoadOptions.SetBaseUri);
+            }
         }
 
         public void Load(Stream stream)

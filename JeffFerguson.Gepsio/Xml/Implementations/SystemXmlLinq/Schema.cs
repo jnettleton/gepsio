@@ -67,7 +67,7 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
         {
             try
             {
-                var schemaReader = XmlTextReader.Create(path);
+                var schemaReader = StandardSchemaResolver.OpenHttpUrl(path) is Stream urlStream ? XmlReader.Create(urlStream, null, path) : XmlReader.Create(path);
                 thisSchema = XmlSchema.Read(schemaReader, null);
                 return true;
             }
