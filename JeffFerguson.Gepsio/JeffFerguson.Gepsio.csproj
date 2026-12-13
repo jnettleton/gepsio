@@ -29,6 +29,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="StandardSchemas\*.xsd" LogicalName="JeffFerguson.Gepsio.StandardSchemas.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="..\license.txt" Pack="True" PackagePath="\" />
     <None Include="..\release-notes.md" Pack="True" PackagePath="\" />
   </ItemGroup>

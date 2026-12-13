@@ -1,0 +1,2 @@
+# Bundled copies of the standard xbrl.org schemas. Keep the bytes exactly as served; never convert line endings.
+*.xsd -text
