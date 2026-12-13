@@ -112,6 +112,14 @@ namespace JeffFerguson.Gepsio
             {
                 return LinkbaseDocFilename;
             }
+            if (LinkbaseDocFilename.StartsWith("https://") == true)
+            {
+                return LinkbaseDocFilename;
+            }
+            if (LinkbaseDocFilename.StartsWith("file://") == true)
+            {
+                return LinkbaseDocFilename;
+            }
             var DocumentUri = ContainingDocumentUri;
             int LastPathSeparator = DocumentUri.LastIndexOf(System.IO.Path.DirectorySeparatorChar);
             if (LastPathSeparator == -1)
