@@ -17,6 +17,7 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
     internal class SchemaSet : ISchemaSet
     {
         private XmlSchemaSet thisSchemaSet;
+        private StandardSchemaResolver thisResolver;
         private LinkbaseDocumentCollection thisLinkbaseDocuments = new( );
         private Dictionary<IQualifiedName, ISchemaElement> thisGlobalElements;
         private Dictionary<IQualifiedName, ISchemaType> thisGlobalTypes;
@@ -88,12 +89,32 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
         public void Add(ISchema schemaToAdd)
         {
             var schemaImplementation = schemaToAdd as Schema;
-            thisSchemaSet.Add(schemaImplementation.XmlSchema);
+            Guard(() => thisSchemaSet.Add(schemaImplementation.XmlSchema));
         }
 
         public void Compile()
         {
-            thisSchemaSet.Compile();
+            Guard(() => thisSchemaSet.Compile());
+        }
+
+        /// <summary>
+        /// Runs a schema set operation. XmlSchemaSet treats an import or include that cannot be
+        /// fetched as a warning, which later surfaces as an unrelated "type is not declared" error.
+        /// If the operation fails and a fetch failed along the way, the exception is replaced by one
+        /// of the same type that names the failed URLs. Operations that succeed are unaffected,
+        /// so imports that are legitimately optional still are.
+        /// </summary>
+        private void Guard(System.Action operation)
+        {
+            try
+            {
+                operation();
+            }
+            catch (XmlSchemaException ex) when (thisResolver.FetchFailures.Count > 0)
+            {
+                var message = ex.Message + " Schema fetches that failed: " + string.Join(" ", thisResolver.FetchFailures);
+                throw new XmlSchemaException(message, ex, ex.LineNumber, ex.LinePosition);
+            }
         }
 
         public SchemaSet()
@@ -103,9 +124,12 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXmlLinq
             // Possible issue:
             // http://stackoverflow.com/questions/7500636/xml-validation-error-using-nested-xsd-schema-type-not-declared
             //
-            XmlUrlResolver resolver = new XmlUrlResolver();
-            resolver.Credentials = System.Net.CredentialCache.DefaultCredentials;
-            thisSchemaSet.XmlResolver = resolver;
+            // The standard XBRL schemas are served from the assembly; everything else is fetched
+            // as before, but failures are recorded so Guard() can report them.
+            //
+            thisResolver = new StandardSchemaResolver();
+            thisResolver.Credentials = System.Net.CredentialCache.DefaultCredentials;
+            thisSchemaSet.XmlResolver = thisResolver;
             // NEW END
             thisGlobalElements = null;
             thisGlobalTypes = null;
