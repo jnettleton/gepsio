@@ -21,6 +21,11 @@ namespace JeffFerguson.Gepsio.Xml.Interfaces
     public interface ISchemaSet
     {
         /// <summary>
+        /// A collection of all schemas in the schema set.
+        /// </summary>
+        IEnumerable<ISchema> Schemas { get; }
+
+        /// <summary>
         /// A dictionary of qualified names and elements for all of the gobal elements in this schema set.
         /// </summary>
         Dictionary<IQualifiedName, ISchemaElement> GlobalElements { get; }

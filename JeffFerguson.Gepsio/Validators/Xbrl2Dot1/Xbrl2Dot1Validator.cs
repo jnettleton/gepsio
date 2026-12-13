@@ -1,6 +1,7 @@
 ﻿using JeffFerguson.Gepsio.Xsd;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace JeffFerguson.Gepsio.Validators.Xbrl2Dot1
@@ -133,12 +134,13 @@ namespace JeffFerguson.Gepsio.Validators.Xbrl2Dot1
         //-------------------------------------------------------------------------------
         private void ValidateContextRef(Item ItemToValidate)
         {
-            var ContextRefValue = ItemToValidate.ContextRefName;
-            if (string.IsNullOrEmpty(ContextRefValue)) return;
+            string ContextRefValue = ItemToValidate.ContextRefName;
+            if (ContextRefValue.Length == 0)
+                return;
 
             try
             {
-                var MatchingContext = validatingFragment.ContextDictionary[ContextRefValue];
+                Context MatchingContext = validatingFragment.ContextDictionary[ContextRefValue];
                 ItemToValidate.ContextRef = MatchingContext;
             }
             catch (KeyNotFoundException)
@@ -149,6 +151,7 @@ namespace JeffFerguson.Gepsio.Validators.Xbrl2Dot1
                 validatingFragment.AddValidationError(new ItemValidationError(ItemToValidate, MessageBuilder.ToString()));
             }
         }
+
 
         //-------------------------------------------------------------------------------
         //-------------------------------------------------------------------------------
@@ -395,10 +398,10 @@ namespace JeffFerguson.Gepsio.Validators.Xbrl2Dot1
         {
             foreach (var currentSchema in validatingFragment.Schemas.SchemaList)
             {
-                var currentDefinitionLinkbaseDocument = currentSchema.DefinitionLinkbase;
+                var currentDefinitionLinkbaseDocument = currentSchema.DefinitionLinkbases;
                 if (currentDefinitionLinkbaseDocument != null)
                 {
-                    foreach (DefinitionLink CurrentDefinitionLink in currentDefinitionLinkbaseDocument.DefinitionLinks)
+					foreach( DefinitionLink CurrentDefinitionLink in currentDefinitionLinkbaseDocument.SelectMany( x => x.DefinitionLinks ) )
                         ValidateFactsReferencedInDefinitionArcRoles(CurrentDefinitionLink);
                 }
             }

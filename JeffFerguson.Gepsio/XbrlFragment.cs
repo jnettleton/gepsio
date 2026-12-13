@@ -162,7 +162,6 @@ namespace JeffFerguson.Gepsio
             ReadSchemaLocationAttributes();
             ReadLinkbaseReferences();
             ReadTaxonomySchemaReferences();
-            ReadTaxonomySchemaImports();
             ReadRoleReferences();
             ReadArcroleReferences();
             ReadContexts();
@@ -330,7 +329,7 @@ namespace JeffFerguson.Gepsio
         {
             foreach (var currentSchema in Schemas.SchemaList)
             {
-                if (currentSchema.PresentationLinkbase != null)
+                if (currentSchema.PresentationLinkbases != null)
                     return new PresentableFactTree(currentSchema, this.Facts);
             }
             return null;
@@ -354,16 +353,7 @@ namespace JeffFerguson.Gepsio
         private void ReadLinkbaseReferences()
         {
             thisLinkbaseDocuments = new LinkbaseDocumentCollection();
-            thisLinkbaseDocuments.ReadLinkbaseReferences(this.XbrlRootNode.BaseURI, this.XbrlRootNode);
-        }
-
-        private void ProcessSchemaNamespaceAndLocation(string schemaNamespace, string schemaLocation)
-        {
-            var newSchema = new XbrlSchema(this, schemaLocation, string.Empty);
-            if (newSchema.SchemaRootNode == null) return;
-
-            newSchema.TargetNamespace ??= schemaNamespace;
-            AddSchemaToSchemaList(newSchema);
+            thisLinkbaseDocuments.ReadLinkbases(this.XbrlRootNode.BaseURI, this.XbrlRootNode, this);
         }
 
         /// <summary>
@@ -388,78 +378,13 @@ namespace JeffFerguson.Gepsio
         /// </summary>
         private void ReadTaxonomySchemaReferences()
         {
-            var LinkbaseNamespacePrefix = thisNamespaceManager.LookupPrefix(XbrlDocument.XbrlLinkbaseNamespaceUri);
-            var XPathExpressionBuilder = new StringBuilder();
+            string LinkbaseNamespacePrefix = thisNamespaceManager.LookupPrefix(XbrlDocument.XbrlLinkbaseNamespaceUri);
+            StringBuilder XPathExpressionBuilder = new StringBuilder();
             XPathExpressionBuilder.AppendFormat("//{0}:schemaRef", LinkbaseNamespacePrefix);
-
-            var XPathExpression = XPathExpressionBuilder.ToString();
-            var SchemaRefNodes = this.XbrlRootNode.SelectNodes(XPathExpression, thisNamespaceManager);
+            string XPathExpression = XPathExpressionBuilder.ToString();
+            INodeList SchemaRefNodes = this.XbrlRootNode.SelectNodes(XPathExpression, thisNamespaceManager);
             foreach (INode SchemaRefNode in SchemaRefNodes)
                 ReadTaxonomySchemaReference(SchemaRefNode);
-        }
-
-        private void ReadTaxonomySchemaImports()
-        {
-            int count;
-            do
-            {
-                count = 0;
-                var schemaList = Schemas.SchemaList.ToList();
-                foreach (var currentSchema in schemaList)
-                {
-                    count += ReadTaxonomySchemaImport(currentSchema);
-                }
-            } while (count > 0);
-        }
-
-        private int ReadTaxonomySchemaImport(XbrlSchema schema)
-        {
-            int count = 0;
-            var xmlSchemaPrefix = schema.NamespaceManager.LookupPrefix(XbrlSchema.XmlSchemaNamespaceUri);
-            var xpathExpression = string.Format("//{0}:import", xmlSchemaPrefix);
-            var schemaImportNodes = schema.SchemaRootNode.SelectNodes(xpathExpression, schema.NamespaceManager);
-            foreach (INode schemaImportNode in schemaImportNodes)
-            {
-                var schemaNamespace = schemaImportNode.GetAttributeValue("namespace");
-                if (Schemas.SchemaList.Any(currentSchema => currentSchema.TargetNamespace == schemaNamespace)) continue;
-
-                var schemaLocation = schemaImportNode.GetAttributeValue("schemaLocation");
-                var schemaFullLocation = GetFullSchemaPath(schema.LoadPath, schemaLocation, string.Empty);
-                ProcessSchemaNamespaceAndLocation(schemaNamespace, schemaFullLocation);
-                count++;
-            }
-
-            return count;
-        }
-
-        private string GetFullSchemaPath(string schemaPath, string schemaFilename, string baseDirectory)
-        {
-            var lowerCaseSchemaFilename = schemaFilename.ToLower();
-            if (lowerCaseSchemaFilename.StartsWith("http://") ||
-                lowerCaseSchemaFilename.StartsWith("https://") ||
-                lowerCaseSchemaFilename.StartsWith("file://"))
-            {
-                return schemaFilename;
-            }
-
-            string fullPath;
-            var firstPathSeparator = schemaFilename.IndexOf(Path.DirectorySeparatorChar);
-            if (firstPathSeparator == -1 && !string.IsNullOrEmpty(schemaPath))
-            {
-                var lastPathSeparator = schemaPath.LastIndexOf(Path.DirectorySeparatorChar);
-                if (lastPathSeparator == -1)
-                    lastPathSeparator = schemaPath.LastIndexOf('/');
-
-                var documentPath = schemaPath.Substring(0, lastPathSeparator + 1);
-                if (!string.IsNullOrEmpty(baseDirectory))
-                    documentPath += baseDirectory;
-                fullPath = documentPath + schemaFilename;
-            }
-            else
-            {
-                throw new NotImplementedException("XbrlFragment.GetFullSchemaPath() code path not implemented.");
-            }
-            return fullPath;
         }
 
         //-------------------------------------------------------------------------------
@@ -497,7 +422,7 @@ namespace JeffFerguson.Gepsio
             string HrefAttributeValue = SchemaRefNode.GetAttributeValue(Xlink.XlinkNode.xlinkNamespace, "href");
             string Base = SchemaRefNode.GetAttributeValue(XbrlDocument.XmlNamespaceUri1998, "base");
             var newSchema = new XbrlSchema(this, HrefAttributeValue, Base);
-            if(newSchema.SchemaRootNode != null)
+            if (newSchema.SchemaRootNode != null)
                 AddSchemaToSchemaList(newSchema);
         }
 
@@ -562,6 +487,16 @@ namespace JeffFerguson.Gepsio
 
         //-------------------------------------------------------------------------------
         //-------------------------------------------------------------------------------
+        private bool IsTaxonomyNamespace(string CandidateNamespace)
+        {
+            var matchingSchema = this.Schemas.GetSchemaFromTargetNamespace(CandidateNamespace, this);
+            if (matchingSchema == null)
+                return false;
+            return true;
+        }
+
+        //-------------------------------------------------------------------------------
+        //-------------------------------------------------------------------------------
         private void ReadUnits()
         {
             this.Units = new List<Unit>();
@@ -620,8 +555,7 @@ namespace JeffFerguson.Gepsio
         internal CalculationArc GetCalculationArc(Locator toLocator)
         {
             var matchingArcs = new List<CalculationArc>();
-            var docReferencedCalculationLinkbase = thisLinkbaseDocuments.CalculationLinkbase;
-            if (docReferencedCalculationLinkbase != null)
+            foreach (var docReferencedCalculationLinkbase in thisLinkbaseDocuments.CalculationLinkbases)
             {
                 var matchingArc = docReferencedCalculationLinkbase.GetCalculationArc(toLocator);
                 if (matchingArc != null)
@@ -631,8 +565,7 @@ namespace JeffFerguson.Gepsio
             }
             foreach (var currentSchema in this.Schemas)
             {
-                var schemaCalcLinkbase = currentSchema.CalculationLinkbase;
-                if (schemaCalcLinkbase != null)
+                foreach (var schemaCalcLinkbase in currentSchema.CalculationLinkbases)
                 {
                     var matchingArc = schemaCalcLinkbase.GetCalculationArc(toLocator);
                     if (matchingArc != null)
@@ -670,13 +603,27 @@ namespace JeffFerguson.Gepsio
                 var currentArc = sortedArcs[arcIndex];
                 if (currentArc.Priority > highestPriorityArc.Priority)
                 {
-                    if(currentArc.EquivalentTo(highestPriorityArc, this) == true)
+                    if (currentArc.EquivalentTo(highestPriorityArc, this) == true)
                     {
                         highestPriorityArc = currentArc;
                     }
                 }
             }
             return highestPriorityArc;
+        }
+
+        //-------------------------------------------------------------------------------
+        //-------------------------------------------------------------------------------
+        private Item LocateFact(Locator FactLocator)
+        {
+            if (FactLocator == null)
+                return null;
+            foreach (Item CurrentFact in this.Facts)
+            {
+                if (CurrentFact.Name.Equals(FactLocator.HrefResourceId) == true)
+                    return CurrentFact;
+            }
+            return null;
         }
     }
 }

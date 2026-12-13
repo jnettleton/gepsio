@@ -14,10 +14,11 @@ namespace JeffFerguson.Gepsio.Xml.Implementation.SystemXml
         private IAttributeList thisUnhandledAttributes;
 
         public string Id => thisSchemaElement.Id;
-
         public bool IsAbstract => thisSchemaElement.IsAbstract;
-
         public string Name => thisSchemaElement.Name;
+        public string Default => thisSchemaElement.DefaultValue;
+        public string Namespace => thisSchemaElement.QualifiedName.Namespace;
+        public string SourceUri => thisSchemaElement.SourceUri;
 
         public IQualifiedName SchemaTypeName
         {

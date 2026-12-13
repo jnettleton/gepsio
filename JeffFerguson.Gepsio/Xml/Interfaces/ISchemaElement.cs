@@ -37,6 +37,11 @@ namespace JeffFerguson.Gepsio.Xml.Interfaces
         string Name { get; }
 
         /// <summary>
+        /// The default value for usages of the element.
+        /// </summary>
+        string Default { get; }
+
+        /// <summary>
         /// The fully qualified name of the schema's type.
         /// </summary>
         IQualifiedName SchemaTypeName { get; }
@@ -55,5 +60,15 @@ namespace JeffFerguson.Gepsio.Xml.Interfaces
         /// The list of attributes for this element.
         /// </summary>
         List<ISchemaAttribute> SchemaAttributes { get; }
+
+        /// <summary>
+        /// The namespace of this element.
+        /// </summary>
+        string Namespace { get; }
+
+        /// <summary>
+        /// The URI of the schema in which the element was defined.
+        /// </summary>
+        string SourceUri { get; }
     }
 }
