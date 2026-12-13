@@ -1,0 +1,20 @@
+{
+  "profiles": {
+    "dutch": {
+      "commandName": "Project",
+      "commandLineArgs": "dutch"
+    },
+    "mmm": {
+      "commandName": "Project",
+      "commandLineArgs": "mmm"
+    },
+    "ibm": {
+      "commandName": "Project",
+      "commandLineArgs": "ibm"
+    },
+    "faroese": {
+      "commandName": "Project",
+      "commandLineArgs": "faroese"
+    }
+  }
+}

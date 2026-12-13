@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>jnettleton.Gepsio.Tests</RootNamespace>
+    <AssemblyName>jnettleton.Gepsio.Tests</AssemblyName>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JeffFerguson.Gepsio\JeffFerguson.Gepsio.csproj" />
+  </ItemGroup>
+
+  <!-- TestFiles are data, not build inputs; Program.cs finds them from the project folder. -->
+  <ItemGroup>
+    <None Include="TestFiles\**" Visible="false" />
+  </ItemGroup>
+
+</Project>
